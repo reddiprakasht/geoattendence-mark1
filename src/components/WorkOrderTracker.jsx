@@ -10,6 +10,7 @@ import {
   setWorkOrderStatus,
 } from '../utils/sheetsApi.js';
 import { getLocalDateKey } from '../utils/storage.js';
+import { getConsumedQuantityItems } from '../utils/workOrderQuantities.js';
 import DocumentIntake from './DocumentIntake.jsx';
 import { formatDocumentDate } from '../utils/documentData.js';
 
@@ -37,6 +38,9 @@ const WORK_ORDER_CONTRACTORS = [
   { value: 'k-siva-rani', label: 'K.SIVA RANI' },
   { value: 'v-lakshmi-devi', label: 'V.LAKSHMI DEVI' },
   { value: 'mahadeva-experts', label: 'MAHADEVA EXPERTS' },
+  { value: 'p-kiran', label: 'P.KIRAN' },
+  { value: 't-madhuri', label: 'T.MADHURI' },
+  { value: 'd-dwaraka-naidu', label: 'D.DWARAKA NAIDU' },
 ];
 const EMPTY_WORK_ORDER = {
   number: '',
@@ -79,7 +83,10 @@ function getIssuedQuantityItems(workOrder) {
     });
     return [...totals.entries()].map(([quantityType, quantity]) => ({ quantityType, quantity }));
   }
-  return workOrder.quantityItems || [];
+  if (workOrder.quantityItems?.length) return workOrder.quantityItems;
+  return workOrder.totalQuantity > 0
+    ? [{ quantityType: 'Quantity', quantity: workOrder.totalQuantity }]
+    : [];
 }
 
 function isDocument(value) {
@@ -136,30 +143,6 @@ function formatQuantityBreakdown(quantityItems) {
     .join('  |  ');
 }
 
-function getConsumedQuantityItems(workOrder) {
-  const totalsByType = new Map();
-  workOrder.bills.forEach((bill) => {
-    if (bill.approvalStatus && bill.approvalStatus !== 'approved') return;
-    if (Array.isArray(bill.lineItems) && bill.lineItems.length) {
-      bill.lineItems.forEach((item) => {
-        totalsByType.set(item.uom, (totalsByType.get(item.uom) || 0) + item.quantity);
-      });
-      return;
-    }
-    if (!Array.isArray(bill.quantityItems)) return;
-    bill.quantityItems.forEach((item) => {
-      totalsByType.set(
-        item.quantityType,
-        (totalsByType.get(item.quantityType) || 0) + item.quantity,
-      );
-    });
-  });
-  return [...totalsByType.entries()].map(([quantityType, quantity]) => ({
-    quantityType,
-    quantity,
-  }));
-}
-
 function getLineItemQuantityTotals(lineItems) {
   const totalsByUom = new Map();
   lineItems.forEach((item) => {
@@ -169,6 +152,21 @@ function getLineItemQuantityTotals(lineItems) {
     quantityType,
     quantity,
   }));
+}
+
+function getAverageRemainingPercentage(allocatedItems, remainingItems) {
+  const remainingByType = new Map(
+    remainingItems.map((item) => [item.quantityType, item.quantity]),
+  );
+  const percentages = allocatedItems
+    .filter((item) => item.quantity > 0)
+    .map((item) => Math.max(
+      0,
+      Math.min(1, (remainingByType.get(item.quantityType) || 0) / item.quantity),
+    ));
+  return percentages.length
+    ? Math.round(percentages.reduce((total, percentage) => total + percentage, 0) / percentages.length * 100)
+    : 0;
 }
 
 function getRemainingQuantityItems(workOrder) {
@@ -185,7 +183,11 @@ function getRemainingQuantityItems(workOrder) {
       quantity,
     }));
   }
-  if (!Array.isArray(workOrder.quantityItems)) return [];
+  if (!workOrder.quantityItems?.length) {
+    return workOrder.remainingQuantity > 0
+      ? [{ quantityType: 'Quantity', quantity: workOrder.remainingQuantity }]
+      : [];
+  }
   const consumedByType = new Map(
     getConsumedQuantityItems(workOrder).map((item) => [item.quantityType, item.quantity]),
   );
@@ -213,140 +215,14 @@ function getWorkOrderStatus(workOrder) {
   return { label: 'Active', className: 'active' };
 }
 
-function getMonthlyBillTotals(workOrder) {
-  const totalsByMonth = new Map();
-  workOrder.bills.forEach((bill) => {
-    const current = totalsByMonth.get(bill.month) || {
-      quantity: 0,
-      legacyQuantity: 0,
-      hasErpLineItems: false,
-      quantityItems: new Map(),
-    };
-    if (bill.approvalStatus && bill.approvalStatus !== 'approved') return;
-    if (bill.lineItems?.length) {
-      current.hasErpLineItems = true;
-      bill.lineItems.forEach((item) => {
-        current.quantityItems.set(
-          item.uom,
-          (current.quantityItems.get(item.uom) || 0) + item.quantity,
-        );
-      });
-    } else {
-      current.legacyQuantity += bill.quantity;
-      if (Array.isArray(bill.quantityItems)) {
-        bill.quantityItems.forEach((item) => {
-          current.quantityItems.set(
-            item.quantityType,
-            (current.quantityItems.get(item.quantityType) || 0) + item.quantity,
-          );
-        });
-      }
-    }
-    totalsByMonth.set(bill.month, current);
-  });
-
-  let billedSoFar = 0;
-  return [...totalsByMonth.entries()]
-    .sort(([firstMonth], [secondMonth]) => firstMonth.localeCompare(secondMonth))
-    .map(([month, total]) => {
-      const quantity = total.hasErpLineItems
-        ? total.quantityItems.size === 1
-          ? [...total.quantityItems.values()][0]
-          : 0
-        : total.legacyQuantity;
-      billedSoFar += quantity;
-      return {
-        month,
-        quantity,
-        quantityItems: [...total.quantityItems.entries()].map(([quantityType, quantity]) => ({
-          quantityType,
-          quantity,
-        })),
-        remainingQuantity: workOrder.lineItems?.length
-          ? workOrder.lineItems.length && new Set(workOrder.lineItems.map((item) => item.uom)).size > 1
-            ? 0
-            : Math.max(0, workOrder.totalQuantity - billedSoFar)
-          : Math.max(0, workOrder.totalQuantity - billedSoFar),
-      };
-    });
-}
-
 function formatBillingMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
     .format(new Date(`${month}-01T12:00:00`));
 }
 
-function addQuantityItems(target, items) {
-  items.forEach((item) => {
-    target.set(item.quantityType, (target.get(item.quantityType) || 0) + item.quantity);
-  });
-}
-
-function getWorkOrderKpis(workOrders, month) {
-  const issued = new Map();
-  const completed = new Map();
-  const remaining = new Map();
-  const monthly = new Map();
-  const byPlant = new Map();
-  const byCostCentre = new Map();
-  const byContractor = new Map();
-
-  workOrders.forEach((workOrder) => {
-    const issuedItems = getIssuedQuantityItems(workOrder);
-    addQuantityItems(issued, issuedItems);
-    addQuantityItems(completed, getConsumedQuantityItems(workOrder));
-    addQuantityItems(remaining, getRemainingQuantityItems(workOrder));
-    const plantKey = workOrder.plant || 'Unassigned';
-    const plantItems = byPlant.get(plantKey) || new Map();
-    addQuantityItems(plantItems, issuedItems);
-    byPlant.set(plantKey, plantItems);
-    const costCentreKey = workOrder.sourceData?.costCentre || 'Unassigned';
-    const costCentreItems = byCostCentre.get(costCentreKey) || new Map();
-    addQuantityItems(costCentreItems, issuedItems);
-    byCostCentre.set(costCentreKey, costCentreItems);
-    const contractorKey = workOrder.contractor || 'Unassigned';
-    const contractorItems = byContractor.get(contractorKey) || new Map();
-    addQuantityItems(contractorItems, issuedItems);
-    byContractor.set(contractorKey, contractorItems);
-    workOrder.bills.forEach((bill) => {
-      if (bill.month !== month || bill.approvalStatus && bill.approvalStatus !== 'approved') return;
-      if (bill.lineItems?.length) {
-        addQuantityItems(monthly, bill.lineItems.map((item) => ({
-          quantityType: item.uom,
-          quantity: item.quantity,
-        })));
-      } else {
-        addQuantityItems(monthly, bill.quantityItems || []);
-      }
-    });
-  });
-
-  const formatMap = (map) => [...map.entries()]
-    .map(([quantityType, quantity]) => ({ quantityType, quantity }));
-  const formatBreakdown = (map) => formatQuantityBreakdown(formatMap(map)) || '—';
-  return {
-    totalWorkOrders: workOrders.length,
-    issued: formatBreakdown(issued),
-    completed: formatBreakdown(completed),
-    remaining: formatBreakdown(remaining),
-    monthly: formatBreakdown(monthly),
-    byPlant: [...byPlant.entries()].map(([label, quantities]) => ({
-      label: label || 'Unassigned',
-      quantities: formatBreakdown(quantities),
-    })),
-    byCostCentre: [...byCostCentre.entries()].map(([label, quantities]) => ({
-      label: label || 'Unassigned',
-      quantities: formatBreakdown(quantities),
-    })),
-    byContractor: [...byContractor.entries()].map(([label, quantities]) => ({
-      label: label || 'Unassigned',
-      quantities: formatBreakdown(quantities),
-    })),
-  };
-}
-
 export default function WorkOrderTracker({ user }) {
   const [workOrders, setWorkOrders] = useState([]);
+  const [activeWorkOrderView, setActiveWorkOrderView] = useState('cards');
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [message, setMessage] = useState({ text: '', type: 'info' });
@@ -368,7 +244,6 @@ export default function WorkOrderTracker({ user }) {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deletingBill, setDeletingBill] = useState(false);
-  const [workOrderSearchDraft, setWorkOrderSearchDraft] = useState('');
   const [workOrderSearchQuery, setWorkOrderSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [plantFilter, setPlantFilter] = useState('all');
@@ -458,7 +333,20 @@ export default function WorkOrderTracker({ user }) {
   const filteredWorkOrders = useMemo(() => {
     const query = workOrderSearchQuery.trim().toLowerCase();
     return workOrders.filter((workOrder) => {
-      if (query && !workOrder.number.toLowerCase().includes(query)) return false;
+      const searchableFields = [
+        workOrder.number,
+        workOrder.category,
+        workOrder.plant,
+        getPlantLabel(workOrder.plant),
+        workOrder.contractor,
+        getContractorLabel(workOrder.contractor),
+        workOrder.sourceData?.contractorName,
+        workOrder.sourceData?.division,
+        workOrder.sourceData?.department,
+        workOrder.sourceData?.subject,
+      ];
+      if (query && !searchableFields.some((value) =>
+        String(value || '').toLowerCase().includes(query))) return false;
       if (plantFilter !== 'all' && workOrder.plant !== plantFilter) return false;
       if (contractorFilter !== 'all' && workOrder.contractor !== contractorFilter) return false;
       if (statusFilter !== 'all') {
@@ -469,9 +357,24 @@ export default function WorkOrderTracker({ user }) {
       return true;
     });
   }, [workOrders, workOrderSearchQuery, plantFilter, contractorFilter, statusFilter]);
-  const kpis = useMemo(
-    () => getWorkOrderKpis(workOrders, getLocalDateKey().slice(0, 7)),
-    [workOrders],
+  const selectedHistoryWorkOrder =
+    filteredWorkOrders.find((workOrder) => workOrder.id === expandedWorkOrderId) ||
+    filteredWorkOrders[0] ||
+    null;
+  const selectedQuantities = useMemo(() => ({
+    allocated: selectedHistoryWorkOrder
+      ? getIssuedQuantityItems(selectedHistoryWorkOrder)
+      : [],
+    billed: selectedHistoryWorkOrder
+      ? getConsumedQuantityItems(selectedHistoryWorkOrder)
+      : [],
+    remaining: selectedHistoryWorkOrder
+      ? getRemainingQuantityItems(selectedHistoryWorkOrder)
+      : [],
+  }), [selectedHistoryWorkOrder]);
+  const remainingPercentage = getAverageRemainingPercentage(
+    selectedQuantities.allocated,
+    selectedQuantities.remaining,
   );
   const plantFilterOptions = useMemo(() => [...new Set([
     ...WORK_ORDER_PLANTS.map((plant) => plant.value),
@@ -683,6 +586,7 @@ export default function WorkOrderTracker({ user }) {
 
   function editBill(workOrder, bill) {
     setEditingBill({ ...bill, workOrderId: workOrder.id });
+    setActiveWorkOrderView('management');
     setBillForm({
       workOrderId: workOrder.id,
       month: bill.month,
@@ -837,57 +741,199 @@ export default function WorkOrderTracker({ user }) {
     }
   }
 
+  function openBillEntry(workOrder) {
+    setEditingBill(null);
+    setBillForm((current) => ({
+      ...current,
+      workOrderId: workOrder.id,
+      billNumber: '',
+      quantityItems: [{ quantityType: '', quantity: '', itemCode: '' }],
+    }));
+    setExpandedWorkOrderId(workOrder.id);
+    setActiveWorkOrderView('management');
+  }
+
+  function exportBillHistory(workOrder) {
+    const escapeCsvValue = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const rows = [
+      ['Billing Month', 'Monthly Billed Qty', 'Bill No. / Reference', 'Status', 'Total Amount'],
+      ...workOrder.bills.map((bill) => [
+        formatBillingMonth(bill.month),
+        bill.lineItems?.length
+          ? formatQuantityBreakdown(getLineItemQuantityTotals(bill.lineItems))
+          : bill.quantityItems?.length
+            ? formatQuantityBreakdown(bill.quantityItems)
+            : formatQuantity(bill.quantity),
+        bill.billNumber,
+        bill.approvalStatus || 'Recorded',
+        bill.sourceData?.netAmount ??
+          bill.sourceData?.grossAmount ??
+          bill.sourceData?.taxableValue ??
+          '',
+      ]),
+    ];
+    const csv = rows.map((row) => row.map(escapeCsvValue).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `work-order-${workOrder.number.replace(/[^a-z0-9_-]/gi, '-')}-bills.csv`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   return (
     <>
-      <section className="panel-card work-order-tracker">
+      <section
+        className="panel-card work-order-tracker"
+        data-work-order-view={activeWorkOrderView}
+      >
         <div className="panel-heading">
-          <h2>Work Order &amp; Billing Quantities</h2>
-          <span className="panel-tag">30% low-balance alert</span>
+          <div>
+              <p className="eyebrow">Control Center</p>
+              <h2>Work Order &amp; Billing Quantities</h2>
+          </div>
+          <span className="panel-tag">{workOrders.length} contracts</span>
         </div>
         <p className="section-copy">
           Track contract quantities and monthly bills. Remaining balances are calculated from the
-          saved bill ledger; bills cannot exceed the available work order quantity.
+          saved bill ledger; bills cannot exceed the available work order quantity. The summary
+          below follows the selected work order, so different plants, contractors, and categories
+          are not combined.
         </p>
-        <div className="work-order-kpi-grid" aria-label="Work order quantity summary">
-          {[
-            ['Total Work Orders', String(kpis.totalWorkOrders)],
-            ['Issued Quantity', kpis.issued],
-            ['Completed Quantity', kpis.completed],
-            ['Remaining Quantity', kpis.remaining],
-            ['Monthly Completed', kpis.monthly],
-          ].map(([label, value]) => (
-            <div className="work-order-kpi" key={label}>
-              <span>{label}</span>
-              <strong>{value}</strong>
-            </div>
-          ))}
+        <div className="work-order-dashboard-toolbar">
+          <div className="work-order-global-search">
+            <label htmlFor="work-order-search">Search plants, contractors, or work orders</label>
+            <input
+              id="work-order-search"
+              type="search"
+              value={workOrderSearchQuery}
+              onChange={(event) => setWorkOrderSearchQuery(event.target.value)}
+              placeholder="Search plants, contractors..."
+            />
+          </div>
+          <label className="work-order-status-control" htmlFor="work-order-status-filter">
+            <span>Status</span>
+            <select
+              id="work-order-status-filter"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+            >
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </label>
+          <span className="work-order-notification" aria-label="Notifications">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+              <path d="M10 21h4" />
+            </svg>
+          </span>
+          <button
+            className="work-order-add-contract"
+            type="button"
+            onClick={() => setActiveWorkOrderView('management')}
+          >
+            + Add Contract
+          </button>
+          <div className="work-order-toolbar-filters">
+            <label htmlFor="work-order-plant-filter">
+              <span>Plant</span>
+              <select
+                id="work-order-plant-filter"
+                value={plantFilter}
+                onChange={(event) => setPlantFilter(event.target.value)}
+              >
+                <option value="all">All plants</option>
+                {plantFilterOptions.map((plant) => (
+                  <option key={plant} value={plant}>{getPlantLabel(plant)}</option>
+                ))}
+              </select>
+            </label>
+            <label htmlFor="work-order-contractor-filter">
+              <span>Contractor</span>
+              <select
+                id="work-order-contractor-filter"
+                value={contractorFilter}
+                onChange={(event) => setContractorFilter(event.target.value)}
+              >
+                <option value="all">All contractors</option>
+                {contractorFilterOptions.map((contractor) => (
+                  <option key={contractor} value={contractor}>
+                    {getContractorLabel(contractor)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
-        <div className="work-order-breakdowns">
-          <section>
-            <h4>Division-wise issued quantities</h4>
-            {kpis.byPlant.length
-              ? <ul>{kpis.byPlant.map((item) => <li key={item.label}><strong>{item.label}</strong><span>{item.quantities}</span></li>)}</ul>
-              : <p>No work order quantities yet.</p>}
-          </section>
-          <section>
-            <h4>Cost Centre-wise issued quantities</h4>
-            {kpis.byCostCentre.length
-              ? <ul>{kpis.byCostCentre.map((item) => <li key={item.label}><strong>{item.label}</strong><span>{item.quantities}</span></li>)}</ul>
-              : <p>No work order quantities yet.</p>}
-          </section>
-          <section>
-            <h4>Contractor-wise issued quantities</h4>
-            {kpis.byContractor.length
-              ? <ul>{kpis.byContractor.map((item) => <li key={item.label}><strong>{item.label}</strong><span>{item.quantities}</span></li>)}</ul>
-              : <p>No work order quantities yet.</p>}
-          </section>
+        <div className="work-order-view-tabs" aria-label="Work order views">
+          <button
+            className={`nav-pill work-order-view-tab ${activeWorkOrderView === 'cards' ? 'active' : ''}`}
+            type="button"
+            aria-pressed={activeWorkOrderView === 'cards'}
+            onClick={() => setActiveWorkOrderView('cards')}
+          >
+            Work Order Cards
+          </button>
+          <button
+            className={`nav-pill work-order-view-tab ${activeWorkOrderView === 'management' ? 'active' : ''}`}
+            type="button"
+            aria-pressed={activeWorkOrderView === 'management'}
+            onClick={() => setActiveWorkOrderView('management')}
+          >
+            Manage Work Orders
+          </button>
         </div>
         {message.text && (
           <p className={`admin-msg message-${message.type}`} role="status" aria-live="polite">
             {message.text}
           </p>
         )}
-
+        {selectedHistoryWorkOrder && (
+          <div className="work-order-summary-sticky">
+            <div className="work-order-summary-context">
+              <span>Summary for selected work order</span>
+              <strong>
+                {selectedHistoryWorkOrder.number} · {getPlantLabel(selectedHistoryWorkOrder.plant)} ·{' '}
+                {getContractorLabel(selectedHistoryWorkOrder.contractor)} · {selectedHistoryWorkOrder.category}
+              </strong>
+            </div>
+            <div className="work-order-overview" aria-label="Selected work order quantity summary">
+              <article className="work-order-overview-card">
+                <span>Total Allocated Qty</span>
+                <strong>{formatQuantityBreakdown(selectedQuantities.allocated) || '0'}</strong>
+                <svg className="work-order-sparkline sparkline-blue" viewBox="0 0 120 32" aria-hidden="true">
+                  <path d="M2 25 22 21 41 23 60 14 80 17 99 8 118 5" />
+                </svg>
+              </article>
+              <article className="work-order-overview-card">
+                <span>Total Billed Qty</span>
+                <strong>{formatQuantityBreakdown(selectedQuantities.billed) || '0'}</strong>
+                <svg className="work-order-sparkline sparkline-green" viewBox="0 0 120 32" aria-hidden="true">
+                  <path d="M2 27 22 22 41 24 60 16 80 18 99 10 118 6" />
+                </svg>
+              </article>
+              <article className="work-order-overview-card work-order-remaining-overview">
+                <div>
+                  <span>Total Remaining Qty</span>
+                  <small className="work-order-remaining-contractor">
+                    {getContractorLabel(selectedHistoryWorkOrder.contractor)}
+                  </small>
+                  <strong>{formatQuantityBreakdown(selectedQuantities.remaining) || '0'}</strong>
+                </div>
+                <span
+                  className="work-order-progress-ring"
+                  style={{ '--remaining-progress': `${remainingPercentage}%` }}
+                  aria-label={`${remainingPercentage}% remaining`}
+                >
+                  <span>{remainingPercentage}%</span>
+                </span>
+              </article>
+            </div>
+          </div>
+        )}
         <DocumentIntake user={user} workOrders={workOrders} onSaved={reloadLedger} />
 
         <form className="document-upload-form work-order-form" onSubmit={submitWorkOrder}>
@@ -1022,47 +1068,6 @@ export default function WorkOrderTracker({ user }) {
             {savingWorkOrder ? 'Saving work order...' : 'Add Work Order'}
           </button>
         </form>
-        <div className="work-order-filters" aria-label="Work order filters">
-          <div>
-            <label htmlFor="work-order-status-filter">Status:</label>
-            <select
-              id="work-order-status-filter"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-            >
-              <option value="all">All statuses</option>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="work-order-plant-filter">Plant:</label>
-            <select
-              id="work-order-plant-filter"
-              value={plantFilter}
-              onChange={(event) => setPlantFilter(event.target.value)}
-            >
-              <option value="all">All plants</option>
-              {plantFilterOptions.map((plant) => (
-                <option key={plant} value={plant}>{getPlantLabel(plant)}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="work-order-contractor-filter">Contractor:</label>
-            <select
-              id="work-order-contractor-filter"
-              value={contractorFilter}
-              onChange={(event) => setContractorFilter(event.target.value)}
-            >
-              <option value="all">All contractors</option>
-              {contractorFilterOptions.map((contractor) => (
-                <option key={contractor} value={contractor}>{getContractorLabel(contractor)}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
         <form className="document-upload-form work-order-form" onSubmit={submitBill}>
           <h3>{editingBill ? 'Edit Monthly Bill' : 'Add Monthly Bill'}</h3>
           <label htmlFor="monthly-bill-work-order">Work order:</label>
@@ -1217,94 +1222,50 @@ export default function WorkOrderTracker({ user }) {
           )}
         </form>
 
-        <div className="panel-heading work-order-summary-heading">
-          <h3>Work Order Summary</h3>
-          <span className="panel-tag">{filteredWorkOrders.length} of {workOrders.length} shown</span>
-        </div>
-        <form
-          className="work-order-search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setWorkOrderSearchQuery(workOrderSearchDraft);
-          }}
-        >
-          <label htmlFor="work-order-search">Search work order number:</label>
-          <div className="work-order-search-controls">
-            <input
-              id="work-order-search"
-              type="search"
-              value={workOrderSearchDraft}
-              onChange={(event) => setWorkOrderSearchDraft(event.target.value)}
-              placeholder="Enter work order number"
+        <div className="work-order-cards-view">
+          <div className="panel-heading work-order-summary-heading">
+            <div>
+              <h3>Work Orders</h3>
+              <span className="work-order-section-subtitle">
+                Select a work order to review its monthly billing history.
+              </span>
+            </div>
+            <span className="panel-tag">{filteredWorkOrders.length} of {workOrders.length} shown</span>
+          </div>
+          {loading ? (
+            <p className="document-empty">Loading work order ledger...</p>
+          ) : workOrders.length === 0 ? (
+            <p className="document-empty">No work orders yet. Add a work order above to begin.</p>
+          ) : filteredWorkOrders.length === 0 ? (
+            <p className="document-empty">No work orders match your search and filters.</p>
+          ) : (
+            <div className="work-order-card-grid">
+              {filteredWorkOrders.map((workOrder) => (
+                <FragmentRows
+                  key={workOrder.id}
+                  workOrder={workOrder}
+                  status={getWorkOrderStatus(workOrder)}
+                  expanded={selectedHistoryWorkOrder?.id === workOrder.id}
+                  onToggle={() => setExpandedWorkOrderId(workOrder.id)}
+                  onChangeStatus={changeWorkOrderStatus}
+                  onDeleteWorkOrder={openWorkOrderDeleteDialog}
+                />
+              ))}
+            </div>
+          )}
+          {selectedHistoryWorkOrder && (
+            <WorkOrderHistory
+              workOrder={selectedHistoryWorkOrder}
+              previewingDocumentId={previewingDocumentId}
+              onPreview={openDocumentPreview}
+              onEditBill={editBill}
+              onDeleteBill={openBillDeleteDialog}
+              onAddBill={() => openBillEntry(selectedHistoryWorkOrder)}
+              onExport={() => exportBillHistory(selectedHistoryWorkOrder)}
             />
-            <button
-              type="button"
-              onClick={() => setWorkOrderSearchQuery(workOrderSearchDraft)}
-            >
-              Search
-            </button>
-            {workOrderSearchQuery && (
-              <button
-                className="secondary-btn"
-                type="button"
-                onClick={() => {
-                  setWorkOrderSearchDraft('');
-                  setWorkOrderSearchQuery('');
-                }}
-              >
-                Clear
-              </button>
-            )}
-          </div>
-        </form>
-        {loading ? (
-          <p className="document-empty">Loading work order ledger...</p>
-        ) : workOrders.length === 0 ? (
-          <p className="document-empty">No work orders yet. Add a work order above to begin.</p>
-        ) : filteredWorkOrders.length === 0 ? (
-          <p className="document-empty">No work order matches that number.</p>
-        ) : (
-          <div className="table-scroll">
-            <table className="work-order-summary-table">
-              <thead>
-                <tr>
-                  <th>Work Order No.</th>
-                  <th>Category</th>
-                  <th>Plant</th>
-                  <th>Contractor</th>
-                  <th>Total Qty</th>
-                  <th>Monthly Billing</th>
-                  <th>Billed So Far</th>
-                  <th>Remaining Balance</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredWorkOrders.map((workOrder) => {
-                  const status = getWorkOrderStatus(workOrder);
-                  const expanded = expandedWorkOrderId === workOrder.id;
-                  return (
-                    <FragmentRows
-                      key={workOrder.id}
-                      workOrder={workOrder}
-                      status={status}
-                      expanded={expanded}
-                      previewingDocumentId={previewingDocumentId}
-                      onToggle={() => setExpandedWorkOrderId(expanded ? '' : workOrder.id)}
-                      onPreview={openDocumentPreview}
-                      onEditBill={editBill}
-                      onDeleteBill={openBillDeleteDialog}
-                      onChangeStatus={changeWorkOrderStatus}
-                      onDeleteWorkOrder={openWorkOrderDeleteDialog}
-                    />
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {previewError && <p className="admin-msg message-error" role="alert">{previewError}</p>}
+          )}
+          {previewError && <p className="admin-msg message-error" role="alert">{previewError}</p>}
+        </div>
       </section>
 
       {workOrderDeleteTarget && createPortal(
@@ -1486,297 +1447,268 @@ function FragmentRows({
   workOrder,
   status,
   expanded,
-  previewingDocumentId,
   onToggle,
-  onPreview,
-  onEditBill,
-  onDeleteBill,
   onChangeStatus,
   onDeleteWorkOrder,
 }) {
-  const monthlyTotals = getMonthlyBillTotals(workOrder);
-  const consumedQuantityItems = getConsumedQuantityItems(workOrder);
   const remainingQuantityItems = getRemainingQuantityItems(workOrder);
   const issuedQuantityItems = getIssuedQuantityItems(workOrder);
-  const workOrderData = workOrder.sourceData || {};
+  const progress = getAverageRemainingPercentage(issuedQuantityItems, remainingQuantityItems);
+  const totalQuantity = workOrder.lineItems?.length
+    ? formatQuantityBreakdown(issuedQuantityItems)
+    : workOrder.quantityItems?.length
+      ? formatQuantityBreakdown(workOrder.quantityItems)
+      : formatQuantity(workOrder.totalQuantity);
+  const remainingQuantity = workOrder.lineItems?.length
+    ? formatQuantityBreakdown(remainingQuantityItems) || '0'
+    : remainingQuantityItems.length
+      ? formatQuantityBreakdown(remainingQuantityItems)
+      : formatQuantity(workOrder.remainingQuantity);
 
   return (
-    <>
-      <tr className="work-order-summary-row">
-        <td>
-          <button
-            className="work-order-expand-btn"
-            type="button"
-            aria-expanded={expanded}
-            onClick={onToggle}
+    <article className={`work-order-card ${expanded ? 'selected' : ''}`}>
+        <header className="work-order-card-header">
+          <div className="work-order-card-title">
+            <h4>Work Order {workOrder.number}</h4>
+            <p>{getPlantLabel(workOrder.plant)} · {getContractorLabel(workOrder.contractor)}</p>
+          </div>
+          <details className="work-order-card-menu">
+            <summary aria-label={`Actions for work order ${workOrder.number}`}>
+              <span aria-hidden="true">⋮</span>
+            </summary>
+            <div className="work-order-card-menu-items">
+              <button
+                type="button"
+                onClick={() => onChangeStatus(workOrder)}
+                disabled={!hasRemainingQuantity(workOrder) && workOrder.active}
+              >
+                {workOrder.active ? 'Deactivate' : 'Activate'}
+              </button>
+              <button type="button" className="menu-danger" onClick={() => onDeleteWorkOrder(workOrder)}>
+                Delete
+              </button>
+            </div>
+          </details>
+        </header>
+        <div className="work-order-card-identifiers">
+          <span className={`work-order-status ${status.className}`}>{status.label}</span>
+        </div>
+        <p className="work-order-card-category">{workOrder.category}</p>
+        <div className="work-order-card-quantity">
+          <div className="work-order-card-quantity-heading">
+            <span>Work Order Quantity</span>
+            <strong>{progress}% remaining</strong>
+          </div>
+          <div className="work-order-quantity-labels">
+            <div>
+              <small>Remaining quantity</small>
+              <strong>{remainingQuantity}</strong>
+            </div>
+            <div>
+              <small>Total quantity</small>
+              <strong>{totalQuantity}</strong>
+            </div>
+          </div>
+          <div
+            className={`work-order-progress-track ${progress <= 30 ? 'low-balance' : ''}`}
+            role="progressbar"
+            aria-label="Remaining work order quantity"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow={progress}
           >
-            <span aria-hidden="true">{expanded ? '−' : '+'}</span>
-            {workOrder.number}
+            <span style={{ width: `${progress}%` }} />
+          </div>
+        </div>
+        <div className="work-order-card-footer">
+          <button
+            className="work-order-details-toggle"
+            type="button"
+            onClick={onToggle}
+            disabled={expanded}
+          >
+            {expanded ? 'Viewing History' : 'View Bill History →'}
           </button>
-        </td>
-        <td>{workOrder.category}</td>
-        <td>{getPlantLabel(workOrder.plant)}</td>
-        <td>{getContractorLabel(workOrder.contractor)}</td>
-        <td>
-          <strong>{workOrder.lineItems?.length
-            ? formatQuantityBreakdown(issuedQuantityItems)
-            : formatQuantity(workOrder.totalQuantity)}</strong>
-          {!workOrder.lineItems?.length && workOrder.quantityItems?.length > 0 && (
-            <small>{formatQuantityBreakdown(workOrder.quantityItems)}</small>
+        </div>
+    </article>
+  );
+}
+
+function WorkOrderHistory({
+  workOrder,
+  previewingDocumentId,
+  onPreview,
+  onEditBill,
+  onDeleteBill,
+  onAddBill,
+  onExport,
+}) {
+  const workOrderData = workOrder.sourceData || {};
+  const totalBilled = formatQuantityBreakdown(getConsumedQuantityItems(workOrder)) || '0';
+  const bills = workOrder.bills || [];
+
+  return (
+    <section className="work-order-history-panel" aria-label="Monthly bill history">
+      <header className="work-order-history-header">
+        <div>
+          <p className="eyebrow">Contract ledger</p>
+          <h3>
+            Monthly Bill History — {getPlantLabel(workOrder.plant)} ({getContractorLabel(workOrder.contractor)})
+          </h3>
+          <p>
+            {workOrder.startDate
+              ? `Start date ${formatDocumentDate(workOrder.startDate)}`
+              : 'Start date not set'}
+            {workOrder.durationMonths ? ` · ${workOrder.durationMonths} months` : ''}
+          </p>
+        </div>
+        <div className="work-order-history-actions">
+          {workOrder.document && (
+            <button
+              className="secondary-btn"
+              type="button"
+              disabled={Boolean(previewingDocumentId)}
+              onClick={() => onPreview(workOrder.document)}
+            >
+              {previewingDocumentId === workOrder.document.id ? 'Opening...' : 'Work Order'}
+            </button>
           )}
-        </td>
-        <td>
-          {monthlyTotals.length === 0 ? (
-            <span className="work-order-monthly-empty">No billing yet</span>
-          ) : (
-            <div className="work-order-monthly-list">
-              {monthlyTotals.map((monthlyTotal) => (
-                <div className="work-order-monthly-item" key={monthlyTotal.month}>
-                  <span>{formatBillingMonth(monthlyTotal.month)}</span>
-                  <strong>{monthlyTotal.quantity > 0
-                    ? formatQuantity(monthlyTotal.quantity)
-                    : 'Various units'}</strong>
-                  {monthlyTotal.quantityItems.length > 0 && (
-                    <small>{formatQuantityBreakdown(monthlyTotal.quantityItems)}</small>
+          <button className="secondary-btn" type="button" onClick={onExport}>Export</button>
+          <button className="work-order-add-contract" type="button" onClick={onAddBill}>
+            + Add Monthly Bill
+          </button>
+        </div>
+      </header>
+      <table className="work-order-history-table">
+        <thead>
+          <tr>
+            <th>Billing Month</th>
+            <th>Monthly Billed Qty</th>
+            <th>Bill No. / Reference</th>
+            <th>Status</th>
+            <th>Total Amount</th>
+            <th><span className="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {bills.length === 0 ? (
+            <tr>
+              <td className="work-order-history-empty" colSpan="6">No monthly bills have been entered.</td>
+            </tr>
+          ) : bills.map((bill) => {
+            const status = String(bill.approvalStatus || 'recorded').toLowerCase();
+            const statusLabel = status.replace(/_/g, ' ')
+              .replace(/\b\w/g, (letter) => letter.toUpperCase());
+            const reference = bill.billNumber || '—';
+            const billedQuantity = bill.lineItems?.length
+              ? formatQuantityBreakdown(getLineItemQuantityTotals(bill.lineItems))
+              : bill.quantityItems?.length
+                ? formatQuantityBreakdown(bill.quantityItems)
+                : formatQuantity(bill.quantity);
+            const amount = bill.sourceData?.netAmount ??
+              bill.sourceData?.grossAmount ??
+              bill.sourceData?.taxableValue;
+
+            return (
+              <tr key={bill.id}>
+                <td>{formatBillingMonth(bill.month)}</td>
+                <td>
+                  {billedQuantity}
+                  {bill.lineItems?.length > 0 && (
+                    <small>{bill.lineItems.map((item) =>
+                      `${item.srNo ? `${item.srNo}. ` : ''}${item.itemCode}: ${formatQuantity(item.quantity)} ${item.uom}` +
+                      `${item.rate === null ? '' : ` @ ${item.rate}`}` +
+                      `${item.grossAmount === null ? '' : ` / ${item.grossAmount}`}`).join(' | ')}</small>
                   )}
+                </td>
+                <td>
+                  <span className="work-order-reference">
+                    {/^\d+$/.test(reference) ? `#${reference}` : reference}
+                  </span>
+                  {bill.sourceData?.documentNumber && (
+                    <small>Voucher: {bill.sourceData.documentNumber}</small>
+                  )}
+                  {bill.sourceData?.billDate && (
+                    <small>Bill date: {formatDocumentDate(bill.sourceData.billDate)}</small>
+                  )}
+                  {bill.sourceData?.voucherDate && (
+                    <small>Voucher date: {formatDocumentDate(bill.sourceData.voucherDate)}</small>
+                  )}
+                </td>
+                <td>
+                  <span className={`work-order-bill-status status-${status}`}>
+                    {statusLabel}
+                  </span>
+                </td>
+                <td className="tabular-nums">{amount == null ? '—' : amount}</td>
+                <td>
+                  <div className="work-order-bill-actions">
+                    <button className="secondary-btn" type="button" onClick={() => onEditBill(workOrder, bill)}>
+                      Edit
+                    </button>
+                    <button className="danger-btn" type="button" onClick={() => onDeleteBill(workOrder, bill)}>
+                      Delete
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        {bills.length > 0 && (
+          <tfoot>
+            <tr>
+              <th>Total Billed</th>
+              <td>{totalBilled}</td>
+              <td colSpan="2">{bills.length} {bills.length === 1 ? 'bill' : 'bills'}</td>
+              <td colSpan="2" />
+            </tr>
+          </tfoot>
+        )}
+      </table>
+      {(workOrder.lineItems?.length > 0 || Object.values(workOrderData).some(Boolean)) && (
+        <details className="work-order-history-details">
+          <summary>View contract details</summary>
+          {workOrder.lineItems?.length > 0 && (
+            <div className="work-order-item-breakdown">
+              {workOrder.lineItems.map((item, index) => (
+                <div key={`${item.itemCode}-${item.uom}-${index}`}>
+                  <strong>{item.itemCode}</strong>
+                  <span>{item.description || item.uom}</span>
+                  <span>{formatQuantity(item.quantity)} {item.uom}</span>
+                  <span>Completed: {formatQuantity(item.completedQuantity || 0)} {item.uom}</span>
+                  <span>{formatQuantity(item.remainingQuantity || 0)} remaining</span>
+                  <span>Rate: {item.rate ?? '—'} · Gross: {item.grossAmount ?? '—'}</span>
                 </div>
               ))}
             </div>
           )}
-        </td>
-        <td>
-          <strong>{workOrder.lineItems?.length
-            ? formatQuantityBreakdown(consumedQuantityItems) || '0'
-            : formatQuantity(workOrder.consumedQuantity)}</strong>
-          {!workOrder.lineItems?.length && consumedQuantityItems.length > 0 && (
-            <small>{formatQuantityBreakdown(consumedQuantityItems)}</small>
+          {Object.values(workOrderData).some(Boolean) && (
+            <dl className="work-order-source-details">
+              {[
+                ['Division', workOrderData.division],
+                ['Department', workOrderData.department],
+                ['Cost Centre', workOrderData.costCentre],
+                ['Contractor', workOrderData.contractorName],
+                ['Contractor Address', workOrderData.contractorAddress],
+                ['Vendor Code', workOrderData.vendorCode],
+                ['PAN', workOrderData.pan],
+                ['GSTIN', workOrderData.gstin],
+                ['Subject', workOrderData.subject],
+                ['Issue Date', formatDocumentDate(workOrderData.issueDate)],
+                ['Voucher Date', formatDocumentDate(workOrderData.voucherDate)],
+                ['Commencement', formatDocumentDate(workOrderData.scheduleFrom)],
+                ['Completion', formatDocumentDate(workOrderData.scheduleTo)],
+                ['Gross', workOrderData.grossAmount],
+                ['Taxable Value', workOrderData.taxableValue],
+                ['Net Amount', workOrderData.netAmount],
+              ].filter(([, value]) => value).map(([label, value]) => (
+                <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+              ))}
+            </dl>
           )}
-        </td>
-        <td>
-          <strong>{workOrder.lineItems?.length
-            ? formatQuantityBreakdown(remainingQuantityItems) || '0'
-            : formatQuantity(workOrder.remainingQuantity)}</strong>
-          {!workOrder.lineItems?.length && remainingQuantityItems.length > 0 && (
-            <small>{formatQuantityBreakdown(remainingQuantityItems)}</small>
-          )}
-        </td>
-        <td>
-          <span className={`work-order-status ${status.className}`}>{status.label}</span>
-        </td>
-        <td>
-          <div className="work-order-actions">
-            <button
-              className="secondary-btn"
-              type="button"
-              onClick={() => onChangeStatus(workOrder)}
-              disabled={!hasRemainingQuantity(workOrder) && workOrder.active}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                {workOrder.active ? (
-                  <path d="M12 3v9m6.36-5.36a9 9 0 1 1-12.72 0" />
-                ) : (
-                  <path d="M5 12.5 9.5 17 19 7.5" />
-                )}
-              </svg>
-              {workOrder.active ? 'Deactivate' : 'Activate'}
-            </button>
-            <button
-              className="danger-btn"
-              type="button"
-              onClick={() => onDeleteWorkOrder(workOrder)}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" />
-              </svg>
-              Delete
-            </button>
-          </div>
-        </td>
-      </tr>
-      {expanded && (
-        <tr className="work-order-ledger-row">
-          <td colSpan="10">
-            <div className="work-order-ledger">
-              <div className="work-order-ledger-heading">
-                <div>
-                  <strong>Monthly bill history</strong>
-                  <span>
-                    {workOrder.startDate
-                      ? `Started ${formatDocumentDate(workOrder.startDate)}`
-                      : 'Start date not set'}
-                    {workOrder.durationMonths ? ` · ${workOrder.durationMonths} months` : ''}
-                  </span>
-                </div>
-                {workOrder.document && (
-                  <button
-                    className="secondary-btn document-view-btn"
-                    type="button"
-                    disabled={Boolean(previewingDocumentId)}
-                    onClick={() => onPreview(workOrder.document)}
-                  >
-                    {previewingDocumentId === workOrder.document.id ? 'Opening...' : 'View Work Order'}
-                  </button>
-                )}
-              </div>
-              {workOrder.bills.length === 0 ? (
-                <p className="document-empty">No monthly bills have been entered.</p>
-              ) : (
-                <>
-                  <div className="table-scroll">
-                    <table className="work-order-bill-table">
-                      <thead>
-                        <tr>
-                          <th>Billing Month</th>
-                          <th>Monthly Billed Qty</th>
-                          <th>Remaining After Month</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {monthlyTotals.map((monthlyTotal) => (
-                          <tr key={monthlyTotal.month}>
-                            <td>{formatBillingMonth(monthlyTotal.month)}</td>
-                            <td>
-                              {monthlyTotal.quantity > 0
-                                ? formatQuantity(monthlyTotal.quantity)
-                                : 'Various units'}
-                              {monthlyTotal.quantityItems.length > 0 && (
-                                <small>{formatQuantityBreakdown(monthlyTotal.quantityItems)}</small>
-                              )}
-                            </td>
-                            <td>{formatQuantity(monthlyTotal.remainingQuantity)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="table-scroll">
-                    <table className="work-order-bill-table">
-                      <thead>
-                        <tr>
-                          <th>Billing Month</th>
-                          <th>Bill No. / Reference</th>
-                          <th>Billed Qty</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {workOrder.bills.map((bill) => (
-                          <tr key={bill.id}>
-                            <td>{formatBillingMonth(bill.month)}</td>
-                            <td>
-                              {bill.billNumber}
-                              {bill.sourceData?.documentNumber && (
-                                <small>Voucher: {bill.sourceData.documentNumber}</small>
-                              )}
-                              {bill.sourceData?.billDate && (
-                                <small>Bill date: {formatDocumentDate(bill.sourceData.billDate)}</small>
-                              )}
-                              {bill.sourceData?.voucherDate && (
-                                <small>Voucher date: {formatDocumentDate(bill.sourceData.voucherDate)}</small>
-                              )}
-                            </td>
-                            <td>
-                              {bill.lineItems?.length
-                                ? formatQuantityBreakdown(getLineItemQuantityTotals(bill.lineItems))
-                                : formatQuantity(bill.quantity)}
-                              {bill.lineItems?.length > 0 && (
-                                <small>{bill.lineItems.map((item) =>
-                                  `${item.srNo ? `${item.srNo}. ` : ''}${item.itemCode}: ${formatQuantity(item.quantity)} ${item.uom}` +
-                                  `${item.rate === null ? '' : ` @ ${item.rate}`}` +
-                                  `${item.grossAmount === null ? '' : ` / ${item.grossAmount}`}`).join(' | ')}</small>
-                              )}
-                              {!bill.lineItems?.length && bill.quantityItems?.length > 0 && (
-                                <span>
-                                  {' — '}
-                                  {bill.quantityItems.map((item) =>
-                                    `${item.quantityType}: ${formatQuantity(item.quantity)}`).join(', ')}
-                                </span>
-                              )}
-                            </td>
-                            <td>
-                              <div className="work-order-bill-actions">
-                                <button
-                                  className="secondary-btn"
-                                  type="button"
-                                  onClick={() => onEditBill(workOrder, bill)}
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  className="danger-btn"
-                                  type="button"
-                                  onClick={() => onDeleteBill(workOrder, bill)}
-                                >
-                                  Delete
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              )}
-              {workOrder.lineItems?.length > 0 && (
-                <div className="table-scroll work-order-item-progress">
-                  <table className="work-order-bill-table">
-                    <thead>
-                      <tr>
-                        <th>Sr No</th><th>Item Code</th><th>Description</th><th>UOM</th>
-                        <th>Original Issued</th><th>Approved Completed</th><th>Remaining</th>
-                        <th>Rate</th><th>Gross</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {workOrder.lineItems.map((item, index) => (
-                        <tr key={`${item.itemCode}-${item.uom}-${index}`}>
-                          <td>{item.srNo}</td>
-                          <td>{item.itemCode}</td>
-                          <td>{item.description}</td>
-                          <td>{item.uom}</td>
-                          <td>{formatQuantity(item.quantity)}</td>
-                          <td>{formatQuantity(item.completedQuantity || 0)}</td>
-                          <td>{formatQuantity(item.remainingQuantity || 0)}</td>
-                          <td>{item.rate ?? '—'}</td>
-                          <td>{item.grossAmount ?? '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {(workOrderData.division || workOrderData.department ||
-                workOrderData.costCentre || workOrderData.contractorName ||
-                workOrderData.vendorCode || workOrderData.pan || workOrderData.gstin ||
-                workOrderData.subject || workOrderData.scheduleTo) && (
-                <dl className="work-order-source-details">
-                  {[
-                    ['Division', workOrderData.division],
-                    ['Department', workOrderData.department],
-                    ['Cost Centre', workOrderData.costCentre],
-                    ['Contractor', workOrderData.contractorName],
-                    ['Contractor Address', workOrderData.contractorAddress],
-                    ['Vendor Code', workOrderData.vendorCode],
-                    ['PAN', workOrderData.pan],
-                    ['GSTIN', workOrderData.gstin],
-                    ['Subject', workOrderData.subject],
-                    ['Issue Date', formatDocumentDate(workOrderData.issueDate)],
-                    ['Voucher Date', formatDocumentDate(workOrderData.voucherDate)],
-                    ['Commencement', formatDocumentDate(workOrderData.scheduleFrom)],
-                    ['Completion', formatDocumentDate(workOrderData.scheduleTo)],
-                    ['Gross', workOrderData.grossAmount],
-                    ['Taxable Value', workOrderData.taxableValue],
-                    ['Net Amount', workOrderData.netAmount],
-                  ].filter(([, value]) => value).map(([label, value]) => (
-                    <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
-                  ))}
-                </dl>
-              )}
-            </div>
-          </td>
-        </tr>
+        </details>
       )}
-    </>
+    </section>
   );
 }

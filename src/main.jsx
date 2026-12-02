@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { initializeStorage } from './utils/storage.js';
 import './styles.css';
+import './dashboard.css';
 
 initializeStorage();
 

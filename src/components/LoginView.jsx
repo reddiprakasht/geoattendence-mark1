@@ -40,7 +40,7 @@ export default function LoginView({ onLogin }) {
   }
 
   return (
-    <section className="login-layout">
+    <section className={`login-layout login-layout-${loginRole}`}>
       <aside className="login-showcase" aria-label="Attendance tracker overview">
         <div className="brand-lockup">
           <span className="brand-mark" aria-hidden="true">
@@ -52,19 +52,41 @@ export default function LoginView({ onLogin }) {
           <span>GeoAttend</span>
         </div>
         <div className="showcase-copy">
-          <p className="showcase-kicker">SMART ATTENDANCE, SIMPLIFIED</p>
-          <h2>Every workday, right on track.</h2>
+          <p className="showcase-kicker">
+            {loginRole === 'admin' ? 'OPERATIONS CONTROL CENTER' : 'SMART ATTENDANCE, SIMPLIFIED'}
+          </p>
+          <h2>
+            {loginRole === 'admin'
+              ? 'Manage every workday with confidence.'
+              : 'Every workday, right on track.'}
+          </h2>
           <p className="showcase-description">
-            A clearer way to check in, stay on site, and keep your team in sync.
+            {loginRole === 'admin'
+              ? 'Control attendance, work orders, billing documents, workers, and factory boundaries.'
+              : 'A clearer way to check in, stay on site, and keep your team in sync.'}
           </p>
           <div className="showcase-points">
             <div className="showcase-point">
               <span className="point-icon" aria-hidden="true">01</span>
-              <span><strong>Location verified</strong><small>Check in inside your work zone</small></span>
+              <span>
+                <strong>{loginRole === 'admin' ? 'One shared workspace' : 'Location verified'}</strong>
+                <small>
+                  {loginRole === 'admin'
+                    ? 'Keep plant and contractor operations organized'
+                    : 'Check in inside your work zone'}
+                </small>
+              </span>
             </div>
             <div className="showcase-point">
               <span className="point-icon" aria-hidden="true">02</span>
-              <span><strong>Ready in seconds</strong><small>Simple sign-in for every shift</small></span>
+              <span>
+                <strong>{loginRole === 'admin' ? 'Secure administration' : 'Ready in seconds'}</strong>
+                <small>
+                  {loginRole === 'admin'
+                    ? 'Manage trusted accounts and attendance records'
+                    : 'Simple sign-in for every shift'}
+                </small>
+              </span>
             </div>
           </div>
         </div>
@@ -78,9 +100,20 @@ export default function LoginView({ onLogin }) {
 
       <div className="login-form-panel">
         <div className="login-heading">
-          <p className="eyebrow">WELCOME BACK</p>
-          <h1>{loginRole === 'admin' ? 'Administrator sign in' : 'Worker sign in'}</h1>
-          <p>Sign in with the account details provided by your administrator.</p>
+          <div className="login-heading-copy">
+            <span className="login-heading-icon" aria-hidden="true">
+              {loginRole === 'admin' ? 'A' : 'W'}
+            </span>
+            <div>
+              <p className="eyebrow">{loginRole === 'admin' ? 'ADMINISTRATOR ACCESS' : 'WELCOME BACK'}</p>
+              <h1>{loginRole === 'admin' ? 'Sign in to the control center' : 'Worker sign in'}</h1>
+            </div>
+          </div>
+          <p>
+            {loginRole === 'admin'
+              ? 'Access attendance, worker accounts, billing, and factory settings.'
+              : 'Sign in with the account details provided by your administrator.'}
+          </p>
         </div>
         <div className="login-role-switch" role="group" aria-label="Choose account type">
           <button

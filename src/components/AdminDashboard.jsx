@@ -54,10 +54,14 @@ const DOCUMENT_CONTRACTORS = [
   { value: 'k-siva-rani', label: 'K.SIVA RANI' },
   { value: 'v-lakshmi-devi', label: 'V.LAKSHMI DEVI' },
   { value: 'mahadeva-experts', label: 'MAHADEVA EXPERTS' },
+  { value: 'p-kiran', label: 'P.KIRAN' },
+  { value: 't-madhuri', label: 'T.MADHURI' },
+  { value: 'd-dwaraka-naidu', label: 'D.DWARAKA NAIDU' },
 ];
 
 export default function AdminDashboard({ user, onLogout }) {
-  const [activeSection, setActiveSection] = useState('attendance');
+  const [activeSection, setActiveSection] = useState('work-orders');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [geofence, setGeofenceForm] = useState(getGeofence());
   const [polygonPoints, setPolygonPoints] = useState(() =>
     Array.isArray(geofence?.polygon) ? geofence.polygon : [],
@@ -1009,70 +1013,116 @@ export default function AdminDashboard({ user, onLogout }) {
     'Unassigned';
 
   return (
-    <section className="admin-page">
-      <header className="admin-header">
-        <div>
-          <p className="eyebrow">Operations</p>
-          <h1>Admin Dashboard</h1>
+    <section className="admin-page admin-layout" data-active-section={activeSection}>
+      <aside className="admin-sidebar">
+        <a className="admin-brand" href="#admin-content-panel">
+          <span className="admin-brand-mark" aria-hidden="true">P</span>
+          <span>Plant &amp; Contractor Billing</span>
+        </a>
+        <div className="admin-sidebar-menu">
+          <label className="admin-menu-toggle">
+            <input
+              type="checkbox"
+              aria-label="Toggle navigation"
+              checked={mobileMenuOpen}
+              onChange={(event) => setMobileMenuOpen(event.target.checked)}
+            />
+            <span>Menu</span>
+          </label>
+          <nav className="admin-nav" aria-label="Admin sections">
+            <button
+              id="work-orders-tab"
+              type="button"
+              className={`admin-nav-link ${activeSection === 'work-orders' ? 'active' : ''}`}
+              aria-pressed={activeSection === 'work-orders'}
+              aria-controls="admin-content-panel"
+              onClick={() => {
+                setActiveSection('work-orders');
+                setMobileMenuOpen(false);
+              }}
+            >
+              Dashboard
+            </button>
+            <button
+              id="documents-tab"
+              type="button"
+              className={`admin-nav-link ${activeSection === 'documents' ? 'active' : ''}`}
+              aria-pressed={activeSection === 'documents'}
+              aria-controls="admin-content-panel"
+              onClick={() => {
+                setActiveSection('documents');
+                setMobileMenuOpen(false);
+              }}
+            >
+              Billing Documents
+            </button>
+            <button
+              id="accounts-tab"
+              type="button"
+              className={`admin-nav-link ${activeSection === 'accounts' ? 'active' : ''}`}
+              aria-pressed={activeSection === 'accounts'}
+              aria-controls="admin-content-panel"
+              onClick={() => {
+                setActiveSection('accounts');
+                setMobileMenuOpen(false);
+              }}
+            >
+              Worker Accounts
+            </button>
+            <button
+              id="attendance-tab"
+              type="button"
+              className={`admin-nav-link ${activeSection === 'attendance' ? 'active' : ''}`}
+              aria-pressed={activeSection === 'attendance'}
+              aria-controls="admin-content-panel"
+              onClick={() => {
+                setActiveSection('attendance');
+                setMobileMenuOpen(false);
+              }}
+            >
+              Attendance Analytics
+            </button>
+            <button
+              id="geofence-tab"
+              type="button"
+              className={`admin-nav-link ${activeSection === 'geofence' ? 'active' : ''}`}
+              aria-pressed={activeSection === 'geofence'}
+              aria-controls="admin-content-panel"
+              onClick={() => {
+                setActiveSection('geofence');
+                setMobileMenuOpen(false);
+              }}
+            >
+              Settings
+            </button>
+          </nav>
         </div>
-        <button className="back-btn" type="button" onClick={onLogout}>
-          Logout
-        </button>
-      </header>
+        <div className="admin-sidebar-profile">
+          <span className="admin-profile-avatar" aria-hidden="true">A</span>
+          <div>
+            <strong>Administrator</strong>
+            <span>Operations</span>
+          </div>
+          <button type="button" onClick={onLogout}>Log out</button>
+        </div>
+      </aside>
 
-      <nav className="admin-nav" aria-label="Admin sections">
-        <button
-          id="geofence-tab"
-          type="button"
-          className={`nav-pill ${activeSection === 'geofence' ? 'active' : ''}`}
-          aria-pressed={activeSection === 'geofence'}
-          aria-controls="admin-content-panel"
-          onClick={() => setActiveSection('geofence')}
-        >
-          Geofence
-        </button>
-        <button
-          id="attendance-tab"
-          type="button"
-          className={`nav-pill ${activeSection === 'attendance' ? 'active' : ''}`}
-          aria-pressed={activeSection === 'attendance'}
-          aria-controls="admin-content-panel"
-          onClick={() => setActiveSection('attendance')}
-        >
-          Attendance
-        </button>
-        <button
-          id="accounts-tab"
-          type="button"
-          className={`nav-pill ${activeSection === 'accounts' ? 'active' : ''}`}
-          aria-pressed={activeSection === 'accounts'}
-          aria-controls="admin-content-panel"
-          onClick={() => setActiveSection('accounts')}
-        >
-          Accounts
-        </button>
-        <button
-          id="documents-tab"
-          type="button"
-          className={`nav-pill ${activeSection === 'documents' ? 'active' : ''}`}
-          aria-pressed={activeSection === 'documents'}
-          aria-controls="admin-content-panel"
-          onClick={() => setActiveSection('documents')}
-        >
-          Documents
-        </button>
-        <button
-          id="work-orders-tab"
-          type="button"
-          className={`nav-pill ${activeSection === 'work-orders' ? 'active' : ''}`}
-          aria-pressed={activeSection === 'work-orders'}
-          aria-controls="admin-content-panel"
-          onClick={() => setActiveSection('work-orders')}
-        >
-          Work Orders
-        </button>
-      </nav>
-
+      <div className="admin-main-content">
+        <header className="admin-header">
+          <div>
+            <p className="eyebrow">Plant &amp; Contractor Billing</p>
+            <h1>{activeSection === 'work-orders'
+              ? 'Dashboard'
+              : activeSection === 'documents'
+                ? 'Billing Documents'
+                : activeSection === 'accounts'
+                  ? 'Worker Accounts'
+                  : activeSection === 'geofence'
+                    ? 'Settings'
+                    : 'Attendance Analytics'}</h1>
+          </div>
+          <span className="admin-header-role">Administrator</span>
+        </header>
       <div className="stats-grid">
         <div className="stat-card">
           <span className="stat-label">Location status</span>
@@ -1183,78 +1233,90 @@ export default function AdminDashboard({ user, onLogout }) {
             <span className="panel-tag">Muster Roll</span>
           </div>
           <form className="attendance-register-controls" onSubmit={applyAttendancePeriod}>
-            <label htmlFor="attendance-period-mode">Register period:</label>
-            <select
-              id="attendance-period-mode"
-              value={attendancePeriodMode}
-              onChange={(event) => setAttendancePeriodMode(event.target.value)}
-            >
-              <option value="month">Month</option>
-              <option value="custom">Custom date range</option>
-            </select>
+              <div className="attendance-control-field">
+                <label htmlFor="attendance-period-mode">Register period</label>
+                <select
+                  id="attendance-period-mode"
+                  value={attendancePeriodMode}
+                  onChange={(event) => setAttendancePeriodMode(event.target.value)}
+                >
+                  <option value="month">Month</option>
+                  <option value="custom">Custom date range</option>
+                </select>
+              </div>
             {attendancePeriodMode === 'month' ? (
               <>
-                <label htmlFor="attendance-month">Month:</label>
-                <select
-                  id="attendance-month"
-                  value={attendanceMonth}
-                  onChange={(event) => setAttendanceMonth(event.target.value)}
-                >
-                  {Array.from({ length: 12 }, (_, index) => {
-                    const value = String(index + 1).padStart(2, '0');
-                    const label = new Date(2000, index, 1).toLocaleString(undefined, { month: 'long' });
-                    return <option key={value} value={value}>{label}</option>;
-                  })}
-                </select>
-                <label htmlFor="attendance-year">Year:</label>
-                <select
-                  id="attendance-year"
-                  value={attendanceYear}
-                  onChange={(event) => setAttendanceYear(event.target.value)}
-                >
-                  {Array.from({ length: currentYear - 1999 }, (_, index) => currentYear - index)
-                    .map((year) => (
-                      <option key={year} value={year}>{year}</option>
-                    ))}
-                </select>
+                  <div className="attendance-control-field">
+                    <label htmlFor="attendance-month">Month</label>
+                    <select
+                      id="attendance-month"
+                      value={attendanceMonth}
+                      onChange={(event) => setAttendanceMonth(event.target.value)}
+                    >
+                      {Array.from({ length: 12 }, (_, index) => {
+                        const value = String(index + 1).padStart(2, '0');
+                        const label = new Date(2000, index, 1).toLocaleString(undefined, { month: 'long' });
+                        return <option key={value} value={value}>{label}</option>;
+                      })}
+                    </select>
+                  </div>
+                  <div className="attendance-control-field">
+                    <label htmlFor="attendance-year">Year</label>
+                    <select
+                      id="attendance-year"
+                      value={attendanceYear}
+                      onChange={(event) => setAttendanceYear(event.target.value)}
+                    >
+                      {Array.from({ length: currentYear - 1999 }, (_, index) => currentYear - index)
+                        .map((year) => (
+                          <option key={year} value={year}>{year}</option>
+                        ))}
+                    </select>
+                  </div>
               </>
             ) : (
               <>
-                <label htmlFor="attendance-from-date">From:</label>
-                <input
-                  id="attendance-from-date"
-                  type="date"
-                  max={getLocalDateKey()}
-                  value={attendanceFromDate}
-                  onChange={(event) => setAttendanceFromDate(event.target.value)}
-                  required
-                />
-                <label htmlFor="attendance-to-date">To:</label>
-                <input
-                  id="attendance-to-date"
-                  type="date"
-                  max={getLocalDateKey()}
-                  value={attendanceToDate}
-                  onChange={(event) => setAttendanceToDate(event.target.value)}
-                  required
-                />
+                  <div className="attendance-control-field">
+                    <label htmlFor="attendance-from-date">From</label>
+                    <input
+                      id="attendance-from-date"
+                      type="date"
+                      max={getLocalDateKey()}
+                      value={attendanceFromDate}
+                      onChange={(event) => setAttendanceFromDate(event.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="attendance-control-field">
+                    <label htmlFor="attendance-to-date">To</label>
+                    <input
+                      id="attendance-to-date"
+                      type="date"
+                      max={getLocalDateKey()}
+                      value={attendanceToDate}
+                      onChange={(event) => setAttendanceToDate(event.target.value)}
+                      required
+                    />
+                  </div>
               </>
             )}
-            <button
-              className="secondary-btn refresh-btn"
-              type="submit"
-              disabled={attendanceLoading}
-            >
-              Apply Period
-            </button>
-            <button
-              className="secondary-btn refresh-btn"
-              type="button"
-              onClick={refreshAttendance}
-              disabled={attendanceLoading}
-            >
-              Refresh
-            </button>
+              <div className="attendance-control-actions">
+                <button
+                  className="secondary-btn refresh-btn"
+                  type="submit"
+                  disabled={attendanceLoading}
+                >
+                  Apply Period
+                </button>
+                <button
+                  className="secondary-btn refresh-btn"
+                  type="button"
+                  onClick={refreshAttendance}
+                  disabled={attendanceLoading}
+                >
+                  Refresh
+                </button>
+              </div>
           </form>
           <div className="document-filters attendance-filters">
             <div>
@@ -1536,57 +1598,73 @@ export default function AdminDashboard({ user, onLogout }) {
             </table>
           </div>
           {workersLoading && <p className="section-copy">Loading worker accounts...</p>}
-          <form onSubmit={createWorkerAccount}>
-            <label htmlFor="new-worker-plant">Worker plant:</label>
-            <select
-              id="new-worker-plant"
-              value={workerAccountPlant}
-              onChange={(event) => setWorkerAccountPlant(event.target.value)}
-            >
-              <option value="">Choose plant</option>
-              {DOCUMENT_PLANTS.map((plant) => (
-                <option key={plant.value} value={plant.value}>{plant.label}</option>
-              ))}
-            </select>
-            <label htmlFor="new-worker-contractor">Worker contractor:</label>
-            <select
-              id="new-worker-contractor"
-              value={workerAccountContractor}
-              onChange={(event) => setWorkerAccountContractor(event.target.value)}
-            >
-              <option value="">Choose contractor</option>
-              {DOCUMENT_CONTRACTORS.map((contractor) => (
-                <option key={contractor.value} value={contractor.value}>{contractor.label}</option>
-              ))}
-            </select>
-            <label htmlFor="worker-name">Worker name:</label>
-            <input
-              id="worker-name"
-              type="text"
-              autoComplete="off"
-              maxLength={150}
-              value={workerAccount.name}
-              onChange={(event) => updateWorkerAccount('name', event.target.value)}
-            />
-            <label htmlFor="worker-punching-number">Worker punching number:</label>
-            <input
-              id="worker-punching-number"
-              type="text"
-              inputMode="text"
-              autoComplete="off"
-              maxLength={100}
-              value={workerAccount.punchingNumber}
-              onChange={(event) => updateWorkerAccount('punchingNumber', event.target.value)}
-            />
-            <label htmlFor="worker-password">Worker password (at least 8 characters):</label>
-            <input
-              id="worker-password"
-              type="password"
-              autoComplete="new-password"
-              maxLength={128}
-              value={workerAccount.password}
-              onChange={(event) => updateWorkerAccount('password', event.target.value)}
-            />
+          <form className="worker-account-create" onSubmit={createWorkerAccount}>
+            <div className="worker-account-create-heading">
+              <h3>Create a worker account</h3>
+              <p>Assign a plant and contractor, then set the worker's sign-in details.</p>
+            </div>
+            <div className="worker-account-create-fields">
+              <div>
+                <label htmlFor="new-worker-plant">Worker plant:</label>
+                <select
+                  id="new-worker-plant"
+                  value={workerAccountPlant}
+                  onChange={(event) => setWorkerAccountPlant(event.target.value)}
+                >
+                  <option value="">Choose plant</option>
+                  {DOCUMENT_PLANTS.map((plant) => (
+                    <option key={plant.value} value={plant.value}>{plant.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="new-worker-contractor">Worker contractor:</label>
+                <select
+                  id="new-worker-contractor"
+                  value={workerAccountContractor}
+                  onChange={(event) => setWorkerAccountContractor(event.target.value)}
+                >
+                  <option value="">Choose contractor</option>
+                  {DOCUMENT_CONTRACTORS.map((contractor) => (
+                    <option key={contractor.value} value={contractor.value}>{contractor.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="worker-name">Worker name:</label>
+                <input
+                  id="worker-name"
+                  type="text"
+                  autoComplete="off"
+                  maxLength={150}
+                  value={workerAccount.name}
+                  onChange={(event) => updateWorkerAccount('name', event.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="worker-punching-number">Worker punching number:</label>
+                <input
+                  id="worker-punching-number"
+                  type="text"
+                  inputMode="text"
+                  autoComplete="off"
+                  maxLength={100}
+                  value={workerAccount.punchingNumber}
+                  onChange={(event) => updateWorkerAccount('punchingNumber', event.target.value)}
+                />
+              </div>
+              <div className="worker-account-password-field">
+                <label htmlFor="worker-password">Worker password (at least 8 characters):</label>
+                <input
+                  id="worker-password"
+                  type="password"
+                  autoComplete="new-password"
+                  maxLength={128}
+                  value={workerAccount.password}
+                  onChange={(event) => updateWorkerAccount('password', event.target.value)}
+                />
+              </div>
+            </div>
             <button type="submit" disabled={accountSaving || !plantSupportReady}>
               {accountSaving ? 'Creating account...' : 'Create Worker Account'}
             </button>
@@ -1655,63 +1733,73 @@ export default function AdminDashboard({ user, onLogout }) {
                 ? 'Select Steam Line or Manpower Supply before uploading a document.'
                 : `Upload a ${documentWorkTypeLabel} ${documentCategoryLabel} for ${documentMonth}`}
             </p>
-            <label htmlFor="document-upload-plant">Plant:</label>
-            <select
-              id="document-upload-plant"
-              value={documentUploadPlant}
-              disabled={documentUploading}
-              required
-              onChange={(event) => setDocumentUploadPlant(event.target.value)}
-            >
-              <option value="">Choose plant</option>
-              {DOCUMENT_PLANTS.map((plant) => (
-                <option key={plant.value} value={plant.value}>{plant.label}</option>
-              ))}
-            </select>
-            <label htmlFor="document-upload-contractor">Contractor:</label>
-            <select
-              id="document-upload-contractor"
-              value={documentUploadContractor}
-              disabled={documentUploading}
-              required
-              onChange={(event) => setDocumentUploadContractor(event.target.value)}
-            >
-              <option value="">Choose contractor</option>
-              {DOCUMENT_CONTRACTORS.map((contractor) => (
-                <option key={contractor.value} value={contractor.value}>{contractor.label}</option>
-              ))}
-            </select>
-            <label htmlFor="document-file">Choose an image or PDF (8 MB max):</label>
-            <input
-              ref={documentFileInput}
-              id="document-file"
-              type="file"
-              accept="image/jpeg,image/png,image/webp,application/pdf"
-              disabled={documentUploading}
-              onChange={(event) => setDocumentFile(event.target.files?.[0] || null)}
-            />
-            <input
-              ref={documentCameraInput}
-              className="document-camera-input"
-              type="file"
-              accept="image/*"
-              capture="environment"
-              aria-label="Take a document photo with the camera"
-              disabled={documentUploading}
-              onChange={(event) => setDocumentFile(event.target.files?.[0] || null)}
-            />
-            <button
-              className="document-camera-button"
-              type="button"
-              disabled={documentUploading}
-              onClick={() => documentCameraInput.current?.click()}
-            >
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M4 7.5h3l1.5-2h7l1.5 2h3A1.5 1.5 0 0 1 21.5 9v9a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5Z" />
-                <circle cx="12" cy="13" r="3.5" />
-              </svg>
-              Take photo
-            </button>
+            <div className="document-upload-fields">
+              <div>
+                <label htmlFor="document-upload-plant">Plant:</label>
+                <select
+                  id="document-upload-plant"
+                  value={documentUploadPlant}
+                  disabled={documentUploading}
+                  required
+                  onChange={(event) => setDocumentUploadPlant(event.target.value)}
+                >
+                  <option value="">Choose plant</option>
+                  {DOCUMENT_PLANTS.map((plant) => (
+                    <option key={plant.value} value={plant.value}>{plant.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="document-upload-contractor">Contractor:</label>
+                <select
+                  id="document-upload-contractor"
+                  value={documentUploadContractor}
+                  disabled={documentUploading}
+                  required
+                  onChange={(event) => setDocumentUploadContractor(event.target.value)}
+                >
+                  <option value="">Choose contractor</option>
+                  {DOCUMENT_CONTRACTORS.map((contractor) => (
+                    <option key={contractor.value} value={contractor.value}>{contractor.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="document-upload-file">
+              <div>
+                <label htmlFor="document-file">Choose an image or PDF (8 MB max):</label>
+                <input
+                  ref={documentFileInput}
+                  id="document-file"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  disabled={documentUploading}
+                  onChange={(event) => setDocumentFile(event.target.files?.[0] || null)}
+                />
+              </div>
+              <input
+                ref={documentCameraInput}
+                className="document-camera-input"
+                type="file"
+                accept="image/*"
+                capture="environment"
+                aria-label="Take a document photo with the camera"
+                disabled={documentUploading}
+                onChange={(event) => setDocumentFile(event.target.files?.[0] || null)}
+              />
+              <button
+                className="document-camera-button"
+                type="button"
+                disabled={documentUploading}
+                onClick={() => documentCameraInput.current?.click()}
+              >
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M4 7.5h3l1.5-2h7l1.5 2h3A1.5 1.5 0 0 1 21.5 9v9a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5Z" />
+                  <circle cx="12" cy="13" r="3.5" />
+                </svg>
+                Take photo
+              </button>
+            </div>
             {documentFile && (
               <p className="document-selected-file" aria-live="polite">
                 Selected: {documentFile.name}
@@ -1853,6 +1941,7 @@ export default function AdminDashboard({ user, onLogout }) {
 
         {activeSection === 'work-orders' && <WorkOrderTracker user={user} />}
       </section>
+      </div>
       {removalTarget && createPortal(
         <div
           className="confirm-overlay"
