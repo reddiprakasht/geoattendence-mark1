@@ -1405,7 +1405,6 @@ export default function WorkOrderTracker({ user }) {
                   status={getWorkOrderStatus(workOrder)}
                   expanded={selectedHistoryWorkOrder?.id === workOrder.id}
                   onToggle={() => setExpandedWorkOrderId(workOrder.id)}
-                  onChangeStatus={changeWorkOrderStatus}
                   onDeleteWorkOrder={openWorkOrderDeleteDialog}
                 />
               ))}
@@ -1415,7 +1414,9 @@ export default function WorkOrderTracker({ user }) {
             <WorkOrderHistory
               workOrder={selectedHistoryWorkOrder}
               previewingDocumentId={previewingDocumentId}
+              canChangeStatus={user.role === 'admin'}
               onPreview={openDocumentPreview}
+              onChangeStatus={changeWorkOrderStatus}
               onEditBill={editBill}
               onDeleteBill={openBillDeleteDialog}
               onAddBill={() => openBillEntry(selectedHistoryWorkOrder)}
@@ -1606,7 +1607,6 @@ function FragmentRows({
   status,
   expanded,
   onToggle,
-  onChangeStatus,
   onDeleteWorkOrder,
 }) {
   const remainingQuantityItems = getRemainingQuantityItems(workOrder);
@@ -1635,12 +1635,6 @@ function FragmentRows({
               <span aria-hidden="true">⋮</span>
             </summary>
             <div className="work-order-card-menu-items">
-              <button
-                type="button"
-                onClick={() => onChangeStatus(workOrder)}
-              >
-                {workOrder.active ? 'Mark inactive' : 'Mark active'}
-              </button>
               <button type="button" className="menu-danger" onClick={() => onDeleteWorkOrder(workOrder)}>
                 Delete
               </button>
@@ -1694,7 +1688,9 @@ function FragmentRows({
 function WorkOrderHistory({
   workOrder,
   previewingDocumentId,
+  canChangeStatus,
   onPreview,
+  onChangeStatus,
   onEditBill,
   onDeleteBill,
   onAddBill,
@@ -1735,6 +1731,15 @@ function WorkOrderHistory({
             </button>
           )}
           <button className="secondary-btn" type="button" onClick={onExport}>Export</button>
+          {canChangeStatus && (
+            <button
+              className="secondary-btn"
+              type="button"
+              onClick={() => onChangeStatus(workOrder)}
+            >
+              Mark {workOrder.active ? 'inactive' : 'active'}
+            </button>
+          )}
           <button className="work-order-add-contract" type="button" onClick={onAddBill}>
             + Add Monthly Bill
           </button>
