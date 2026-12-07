@@ -1478,12 +1478,6 @@ body:has(.admin-layout) {
   padding-top: 15px;
 }
 
-.work-order-status-toggle {
-  width: 100%;
-  min-height: 38px;
-  margin: 0;
-}
-
 .work-order-details-toggle {
   width: 100%;
   min-height: 38px;

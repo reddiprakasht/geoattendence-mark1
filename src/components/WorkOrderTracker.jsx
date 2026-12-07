@@ -359,6 +359,7 @@ export default function WorkOrderTracker({ user }) {
         String(value || '').toLowerCase().includes(query))) return false;
       if (plantFilter !== 'all' && workOrder.plant !== plantFilter) return false;
       if (contractorFilter !== 'all' && workOrder.contractor !== contractorFilter) return false;
+      if (statusFilter === 'all' && !workOrder.active) return false;
       if (statusFilter !== 'all') {
         const status = getWorkOrderStatus(workOrder).label.toLowerCase();
         if (statusFilter === 'active' && (status !== 'active' && status !== 'low balance')) return false;
@@ -879,7 +880,7 @@ export default function WorkOrderTracker({ user }) {
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
             >
-              <option value="all">All statuses</option>
+              <option value="all">All except inactive</option>
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
             </select>
@@ -1634,6 +1635,12 @@ function FragmentRows({
               <span aria-hidden="true">⋮</span>
             </summary>
             <div className="work-order-card-menu-items">
+              <button
+                type="button"
+                onClick={() => onChangeStatus(workOrder)}
+              >
+                {workOrder.active ? 'Mark inactive' : 'Mark active'}
+              </button>
               <button type="button" className="menu-danger" onClick={() => onDeleteWorkOrder(workOrder)}>
                 Delete
               </button>
@@ -1671,14 +1678,6 @@ function FragmentRows({
           </div>
         </div>
         <div className="work-order-card-footer">
-          <button
-            className="secondary-btn work-order-status-toggle"
-            type="button"
-            aria-label={`Mark work order ${workOrder.number} ${workOrder.active ? 'inactive' : 'active'}`}
-            onClick={() => onChangeStatus(workOrder)}
-          >
-            {workOrder.active ? 'Mark inactive' : 'Mark active'}
-          </button>
           <button
             className="work-order-details-toggle"
             type="button"
