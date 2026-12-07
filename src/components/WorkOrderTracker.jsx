@@ -11,12 +11,10 @@ import {
 } from '../utils/sheetsApi.js';
 import { getLocalDateKey } from '../utils/storage.js';
 import { getConsumedQuantityItems } from '../utils/workOrderQuantities.js';
-import DocumentIntake from './DocumentIntake.jsx';
 import { formatDocumentDate } from '../utils/documentData.js';
 
 const DOCUMENT_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 const WORK_ORDER_CATEGORIES = ['Manpower', 'Online Steam Leakage', 'ERP Work Order'];
-const MANUAL_WORK_ORDER_CATEGORIES = ['Manpower', 'Online Steam Leakage'];
 const MANPOWER_QUANTITY_TYPES = ['Fitter', 'Kalasi'];
 const STEAM_LINE_QUANTITY_TYPES = ['2 Inch', '4 Inch', '6 Inch', '8 Inch', '10 Inch'];
 const WORK_ORDER_PLANTS = [
@@ -42,14 +40,27 @@ const WORK_ORDER_CONTRACTORS = [
   { value: 't-madhuri', label: 'T.MADHURI' },
   { value: 'd-dwaraka-naidu', label: 'D.DWARAKA NAIDU' },
 ];
+function createEmptyWorkOrderLineItem(srNo) {
+  return {
+    srNo: String(srNo),
+    itemCode: '',
+    description: '',
+    uom: '',
+    quantity: '',
+    rate: '',
+    grossAmount: '',
+  };
+}
+
 const EMPTY_WORK_ORDER = {
   number: '',
   category: WORK_ORDER_CATEGORIES[0],
   plant: '',
   contractor: '',
   quantityItems: [{ quantityType: '', quantity: '' }],
+  lineItems: [createEmptyWorkOrderLineItem(1)],
   startDate: '',
-  durationMonths: '',
+  endDate: '',
 };
 
 function getQuantityTypes(category, workOrder) {
@@ -114,6 +125,7 @@ function isWorkOrderResponse(value) {
       Number.isFinite(workOrder.consumedQuantity) &&
       Number.isFinite(workOrder.remainingQuantity) &&
       (workOrder.startDate === '' || /^\d{4}-\d{2}-\d{2}$/.test(workOrder.startDate)) &&
+      (workOrder.endDate === '' || /^\d{4}-\d{2}-\d{2}$/.test(workOrder.endDate)) &&
       (workOrder.durationMonths === null ||
         (Number.isInteger(workOrder.durationMonths) && workOrder.durationMonths > 0)) &&
       isDocument(workOrder.document) &&
@@ -198,11 +210,9 @@ function getRemainingQuantityItems(workOrder) {
 }
 
 function getWorkOrderStatus(workOrder) {
+  if (!workOrder.active) return { label: 'Inactive', className: 'inactive' };
   if (!hasRemainingQuantity(workOrder)) {
     return { label: 'Completed', className: 'completed' };
-  }
-  if (!workOrder.active) {
-    return { label: 'Inactive', className: 'inactive' };
   }
   if (workOrder.lineItems?.length) {
     const hasLowItem = workOrder.lineItems.some((item) =>
@@ -390,7 +400,10 @@ export default function WorkOrderTracker({ user }) {
       ...current,
       [field]: value,
       ...(field === 'category'
-        ? { quantityItems: [{ quantityType: '', quantity: '' }] }
+        ? {
+          quantityItems: [{ quantityType: '', quantity: '' }],
+          lineItems: [createEmptyWorkOrderLineItem(1)],
+        }
         : {}),
     }));
   }
@@ -416,6 +429,33 @@ export default function WorkOrderTracker({ user }) {
       quantityItems: current.quantityItems.length === 1
         ? current.quantityItems
         : current.quantityItems.filter((_, itemIndex) => itemIndex !== index),
+    }));
+  }
+
+  function updateWorkOrderLineItem(index, field, value) {
+    setWorkOrderForm((current) => ({
+      ...current,
+      lineItems: current.lineItems.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [field]: value } : item),
+    }));
+  }
+
+  function addWorkOrderLineItem() {
+    setWorkOrderForm((current) => ({
+      ...current,
+      lineItems: [
+        ...current.lineItems,
+        createEmptyWorkOrderLineItem(current.lineItems.length + 1),
+      ],
+    }));
+  }
+
+  function removeWorkOrderLineItem(index) {
+    setWorkOrderForm((current) => ({
+      ...current,
+      lineItems: current.lineItems.length === 1
+        ? current.lineItems
+        : current.lineItems.filter((_, itemIndex) => itemIndex !== index),
     }));
   }
 
@@ -466,18 +506,38 @@ export default function WorkOrderTracker({ user }) {
     setSavingWorkOrder(true);
     setMessage({ text: 'Saving work order...', type: 'info' });
     try {
+      const isErpWorkOrder = workOrderForm.category === 'ERP Work Order';
+      const lineItems = isErpWorkOrder
+        ? workOrderForm.lineItems.map((item, index) => ({
+          srNo: String(index + 1),
+          itemCode: item.itemCode.trim(),
+          description: item.description.trim(),
+          uom: item.uom.trim(),
+          quantity: Number(item.quantity),
+          rate: item.rate === '' ? null : Number(item.rate),
+          grossAmount: item.grossAmount === '' ? null : Number(item.grossAmount),
+        }))
+        : [];
+      const quantitiesByUom = new Map();
+      lineItems.forEach((item) => {
+        quantitiesByUom.set(item.uom, (quantitiesByUom.get(item.uom) || 0) + item.quantity);
+      });
+      const quantityItems = isErpWorkOrder
+        ? [...quantitiesByUom.entries()].map(([quantityType, quantity]) => ({
+          quantityType,
+          quantity,
+        }))
+        : workOrderForm.quantityItems;
       const response = await saveWorkOrder(user.sessionToken, {
         number: workOrderForm.number,
         category: workOrderForm.category,
         plant: workOrderForm.plant,
         contractor: workOrderForm.contractor,
-        quantityItems: workOrderForm.quantityItems,
-        totalQuantity: workOrderForm.quantityItems.reduce(
-          (total, item) => total + (Number(item.quantity) || 0),
-          0,
-        ),
+        quantityItems,
+        totalQuantity: quantityItems.length === 1 ? quantityItems[0].quantity : 0,
+        lineItems,
         startDate: workOrderForm.startDate,
-        durationMonths: workOrderForm.durationMonths,
+        endDate: workOrderForm.endDate,
         document: null,
       });
       if (!response || response.saved !== true || typeof response.id !== 'string') {
@@ -934,7 +994,6 @@ export default function WorkOrderTracker({ user }) {
             </div>
           </div>
         )}
-        <DocumentIntake user={user} workOrders={workOrders} onSaved={reloadLedger} />
 
         <form className="document-upload-form work-order-form" onSubmit={submitWorkOrder}>
           <h3>Add Work Order</h3>
@@ -956,7 +1015,7 @@ export default function WorkOrderTracker({ user }) {
             disabled={savingWorkOrder}
             onChange={(event) => updateWorkOrderForm('category', event.target.value)}
           >
-            {MANUAL_WORK_ORDER_CATEGORIES.map((category) => (
+            {WORK_ORDER_CATEGORIES.map((category) => (
               <option key={category} value={category}>{category}</option>
             ))}
           </select>
@@ -992,66 +1051,161 @@ export default function WorkOrderTracker({ user }) {
               </select>
             </div>
           </div>
-          <div className="work-order-quantity-list">
-            <label>Separate quantities:</label>
-            {workOrderForm.quantityItems.map((item, index) => (
-              <div className="work-order-quantity-row" key={index}>
-                <select
-                  aria-label={`Quantity type ${index + 1}`}
-                  required
-                  value={item.quantityType}
-                  disabled={savingWorkOrder}
-                  onChange={(event) => updateWorkOrderQuantity(index, 'quantityType', event.target.value)}
-                >
-                  <option value="">Choose quantity type</option>
-                  {getQuantityTypes(workOrderForm.category).map((quantityType) => (
-                    <option key={quantityType} value={quantityType}>{quantityType}</option>
-                  ))}
-                </select>
-                <input
-                  aria-label={`Quantity ${index + 1}`}
-                  type="number"
-                  min="0.001"
-                  step="any"
-                  required
-                  placeholder="Quantity"
-                  value={item.quantity}
-                  disabled={savingWorkOrder}
-                  onChange={(event) => updateWorkOrderQuantity(index, 'quantity', event.target.value)}
-                />
-                {workOrderForm.quantityItems.length > 1 && (
-                  <button type="button" className="secondary-btn" onClick={() => removeWorkOrderQuantity(index)}>
-                    Remove
-                  </button>
-                )}
+          {workOrderForm.category === 'ERP Work Order' ? (
+            <div className="work-order-quantity-list">
+              <label>ERP line items:</label>
+              <div className="work-order-erp-line-items">
+                {workOrderForm.lineItems.map((item, index) => (
+                  <div className="work-order-erp-line-item" key={index}>
+                    <label>
+                      Item code
+                      <input
+                        type="text"
+                        maxLength={100}
+                        required
+                        value={item.itemCode}
+                        disabled={savingWorkOrder}
+                        onChange={(event) => updateWorkOrderLineItem(index, 'itemCode', event.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Description (optional)
+                      <input
+                        type="text"
+                        maxLength={500}
+                        value={item.description}
+                        disabled={savingWorkOrder}
+                        onChange={(event) => updateWorkOrderLineItem(index, 'description', event.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Unit of measure
+                      <input
+                        type="text"
+                        maxLength={40}
+                        required
+                        value={item.uom}
+                        disabled={savingWorkOrder}
+                        onChange={(event) => updateWorkOrderLineItem(index, 'uom', event.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Quantity
+                      <input
+                        type="number"
+                        min="0.001"
+                        step="any"
+                        required
+                        value={item.quantity}
+                        disabled={savingWorkOrder}
+                        onChange={(event) => updateWorkOrderLineItem(index, 'quantity', event.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Rate (optional)
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={item.rate}
+                        disabled={savingWorkOrder}
+                        onChange={(event) => updateWorkOrderLineItem(index, 'rate', event.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Amount (optional)
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={item.grossAmount}
+                        disabled={savingWorkOrder}
+                        onChange={(event) => updateWorkOrderLineItem(index, 'grossAmount', event.target.value)}
+                      />
+                    </label>
+                    {workOrderForm.lineItems.length > 1 && (
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        disabled={savingWorkOrder}
+                        onClick={() => removeWorkOrderLineItem(index)}
+                      >
+                        Remove line item
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
-            ))}
-            <button type="button" className="secondary-btn" onClick={addWorkOrderQuantity}>
-              Add another quantity
-            </button>
-          </div>
+              <button
+                type="button"
+                className="secondary-btn"
+                disabled={savingWorkOrder}
+                onClick={addWorkOrderLineItem}
+              >
+                Add another line item
+              </button>
+            </div>
+          ) : (
+            <div className="work-order-quantity-list">
+              <label>Separate quantities:</label>
+              {workOrderForm.quantityItems.map((item, index) => (
+                <div className="work-order-quantity-row" key={index}>
+                  <select
+                    aria-label={`Quantity type ${index + 1}`}
+                    required
+                    value={item.quantityType}
+                    disabled={savingWorkOrder}
+                    onChange={(event) => updateWorkOrderQuantity(index, 'quantityType', event.target.value)}
+                  >
+                    <option value="">Choose quantity type</option>
+                    {getQuantityTypes(workOrderForm.category).map((quantityType) => (
+                      <option key={quantityType} value={quantityType}>{quantityType}</option>
+                    ))}
+                  </select>
+                  <input
+                    aria-label={`Quantity ${index + 1}`}
+                    type="number"
+                    min="0.001"
+                    step="any"
+                    required
+                    placeholder="Quantity"
+                    value={item.quantity}
+                    disabled={savingWorkOrder}
+                    onChange={(event) => updateWorkOrderQuantity(index, 'quantity', event.target.value)}
+                  />
+                  {workOrderForm.quantityItems.length > 1 && (
+                    <button type="button" className="secondary-btn" onClick={() => removeWorkOrderQuantity(index)}>
+                      Remove
+                    </button>
+                  )}
+                </div>
+              ))}
+              <button type="button" className="secondary-btn" onClick={addWorkOrderQuantity}>
+                Add another quantity
+              </button>
+            </div>
+          )}
           <div className="work-order-form-grid">
             <div>
               <label htmlFor="work-order-start-date">Start date (optional):</label>
               <input
                 id="work-order-start-date"
                 type="date"
+                max={workOrderForm.endDate || undefined}
                 value={workOrderForm.startDate}
                 disabled={savingWorkOrder}
                 onChange={(event) => updateWorkOrderForm('startDate', event.target.value)}
               />
             </div>
             <div>
-              <label htmlFor="work-order-duration">Duration in months (optional):</label>
+              <label htmlFor="work-order-end-date">End date (optional):</label>
               <input
-                id="work-order-duration"
-                type="number"
-                min="1"
-                max="120"
-                step="1"
-                value={workOrderForm.durationMonths}
+                id="work-order-end-date"
+                type="date"
+                min={workOrderForm.startDate || undefined}
+                value={workOrderForm.endDate}
                 disabled={savingWorkOrder}
-                onChange={(event) => updateWorkOrderForm('durationMonths', event.target.value)}
+                onChange={(event) => updateWorkOrderForm('endDate', event.target.value)}
               />
             </div>
           </div>
@@ -1061,8 +1215,11 @@ export default function WorkOrderTracker({ user }) {
               savingWorkOrder ||
               !workOrderForm.plant ||
               !workOrderForm.contractor ||
-              workOrderForm.quantityItems.some((item) =>
-                !item.quantityType || !item.quantity)
+              (workOrderForm.category === 'ERP Work Order'
+                ? workOrderForm.lineItems.some((item) =>
+                  !item.itemCode.trim() || !item.uom.trim() || !item.quantity)
+                : workOrderForm.quantityItems.some((item) =>
+                  !item.quantityType || !item.quantity))
             }
           >
             {savingWorkOrder ? 'Saving work order...' : 'Add Work Order'}
@@ -1477,13 +1634,6 @@ function FragmentRows({
               <span aria-hidden="true">⋮</span>
             </summary>
             <div className="work-order-card-menu-items">
-              <button
-                type="button"
-                onClick={() => onChangeStatus(workOrder)}
-                disabled={!hasRemainingQuantity(workOrder) && workOrder.active}
-              >
-                {workOrder.active ? 'Deactivate' : 'Activate'}
-              </button>
               <button type="button" className="menu-danger" onClick={() => onDeleteWorkOrder(workOrder)}>
                 Delete
               </button>
@@ -1522,6 +1672,14 @@ function FragmentRows({
         </div>
         <div className="work-order-card-footer">
           <button
+            className="secondary-btn work-order-status-toggle"
+            type="button"
+            aria-label={`Mark work order ${workOrder.number} ${workOrder.active ? 'inactive' : 'active'}`}
+            onClick={() => onChangeStatus(workOrder)}
+          >
+            {workOrder.active ? 'Mark inactive' : 'Mark active'}
+          </button>
+          <button
             className="work-order-details-toggle"
             type="button"
             onClick={onToggle}
@@ -1559,7 +1717,11 @@ function WorkOrderHistory({
             {workOrder.startDate
               ? `Start date ${formatDocumentDate(workOrder.startDate)}`
               : 'Start date not set'}
-            {workOrder.durationMonths ? ` · ${workOrder.durationMonths} months` : ''}
+            {workOrder.endDate
+              ? ` · End date ${formatDocumentDate(workOrder.endDate)}`
+              : workOrder.durationMonths
+                ? ` · Duration ${workOrder.durationMonths} months`
+                : ''}
           </p>
         </div>
         <div className="work-order-history-actions">

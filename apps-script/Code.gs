@@ -6,7 +6,7 @@ const WORK_ORDER_HEADERS = [
   'ID', 'Work Order Number', 'Category', 'Total Allotted Quantity', 'Start Date',
   'Duration Months', 'Document ID', 'Document Name', 'Document MIME Type', 'Created At',
   'Plant', 'Contractor', 'Status', 'Quantity Breakdown',
-  'Source Data', 'Line Items',
+  'Source Data', 'Line Items', 'End Date',
 ];
 const MONTHLY_BILL_HEADERS = [
   'ID', 'Work Order ID', 'Billing Month', 'Bill Number', 'Billed Quantity',
@@ -48,18 +48,8 @@ function doPost(event) {
   try {
     payload = JSON.parse(event.parameter.payload || '{}');
     const result = handleRequest_(payload);
-    if (payload.action === 'getDocumentForExtraction' && payload.responseMode === 'json') {
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, result: result }))
-        .setMimeType(ContentService.MimeType.JSON);
-    }
     return responsePage_(payload.nonce, { ok: true, result: result });
   } catch (error) {
-    if (payload.action === 'getDocumentForExtraction' && payload.responseMode === 'json') {
-      return ContentService.createTextOutput(JSON.stringify({
-        ok: false,
-        error: error instanceof Error ? error.message : 'The request could not be completed.',
-      })).setMimeType(ContentService.MimeType.JSON);
-    }
     return responsePage_(payload.nonce, {
       ok: false,
       error: error instanceof Error ? error.message : 'The request could not be completed.',
@@ -165,16 +155,6 @@ function handleRequest_(payload) {
     if (session.role !== 'admin') throw new Error('Only administrators can upload documents.');
     assertActiveAdmin_(session);
     return uploadDocument_(payload);
-  }
-  if (payload.action === 'uploadExtractionDocument') {
-    if (session.role !== 'admin') throw new Error('Only administrators can upload documents.');
-    assertActiveAdmin_(session);
-    return uploadExtractionDocument_(payload);
-  }
-  if (payload.action === 'getDocumentForExtraction') {
-    if (session.role !== 'admin') throw new Error('Only administrators can analyze documents.');
-    assertActiveAdmin_(session);
-    return getDocumentForExtraction_(payload.fileId);
   }
   if (payload.action === 'assignDocument') {
     if (session.role !== 'admin') throw new Error('Only administrators can organize documents.');
@@ -376,44 +356,6 @@ function uploadDocument_(payload) {
   };
 }
 
-function uploadExtractionDocument_(payload) {
-  const month = validateDocumentMonth_(payload.month);
-  const name = typeof payload.name === 'string' ? payload.name.trim() : '';
-  const mimeType = payload.mimeType;
-  const encoded = payload.base64;
-  if (!name || name.length > 180 || /[\u0000-\u001f\u007f]/.test(name)) {
-    throw new Error('Choose a valid file name (up to 180 characters).');
-  }
-  if (['image/jpeg', 'image/png', 'application/pdf'].indexOf(mimeType) < 0) {
-    throw new Error('Upload a JPG, JPEG, PNG, or PDF file.');
-  }
-  if (typeof encoded !== 'string' || !encoded ||
-      encoded.length > 4 * Math.ceil(MAX_DOCUMENT_BYTES / 3)) {
-    throw new Error('Each document must be 8 MB or smaller.');
-  }
-
-  let bytes;
-  try {
-    bytes = Utilities.base64Decode(encoded);
-  } catch (error) {
-    throw new Error('The selected document could not be read. Choose it again and retry.');
-  }
-  if (!bytes.length || bytes.length > MAX_DOCUMENT_BYTES ||
-      !matchesDocumentSignature_(bytes, mimeType)) {
-    throw new Error('The file contents do not match a supported image or PDF type.');
-  }
-
-  const folder = getMonthFolder_(getDocumentsFolder_(), month, true);
-  const file = folder.createFile(Utilities.newBlob(bytes, mimeType, name));
-  file.setDescription('geoattendance-category:work-order');
-  return {
-    id: file.getId(),
-    name: file.getName(),
-    mimeType: file.getMimeType(),
-    month: month,
-  };
-}
-
 function parseDocumentMetadata_(description) {
   const value = typeof description === 'string' ? description : '';
   const match = value.match(
@@ -508,14 +450,6 @@ function getDocument_(fileId) {
     }
   }
   throw new Error('That document could not be found.');
-}
-
-function getDocumentForExtraction_(fileId) {
-  const document = getDocument_(fileId);
-  if (['image/jpeg', 'image/png', 'application/pdf'].indexOf(document.mimeType) < 0) {
-    throw new Error('Upload a JPG, JPEG, PNG, or PDF file for extraction.');
-  }
-  return document;
 }
 
 function deleteDocument_(payload) {
@@ -656,6 +590,14 @@ function getLedgerSheet_(spreadsheet, name, headers) {
           normalizeHeader_(header);
       })) {
     sheet.getRange(1, 15, 1, 2).setValues([headers.slice(14)]);
+  }
+  if (name === WORK_ORDERS_SHEET &&
+      sheet.getLastColumn() === 16 &&
+      headers.slice(0, 16).every(function (header, index) {
+        return normalizeHeader_(sheet.getRange(1, index + 1).getDisplayValue()) ===
+          normalizeHeader_(header);
+      })) {
+    sheet.getRange(1, 17).setValue(headers[16]);
   }
   if (name === MONTHLY_BILLS_SHEET &&
       sheet.getLastColumn() === 10 &&
@@ -816,7 +758,7 @@ function validateSourceData_(sourceData) {
   if (sourceData === null || sourceData === undefined) return {};
   if (!sourceData || typeof sourceData !== 'object' || Array.isArray(sourceData) ||
       JSON.stringify(sourceData).length > 30000) {
-    throw new Error('The extracted document details are invalid or too large.');
+    throw new Error('The source details are invalid or too large.');
   }
   return sourceData;
 }
@@ -892,6 +834,7 @@ function listWorkOrders_() {
         ),
         startDate: String(values[4] || ''),
         durationMonths: values[5] === '' || values[5] === null ? null : Number(values[5]),
+        endDate: String(values[16] || ''),
         document: ledgerDocument_(values, 6, 7, 8),
         createdAt: String(values[9] || ''),
         plant: String(values[10] || ''),
@@ -908,6 +851,9 @@ function listWorkOrders_() {
           workOrder.plant.length > 150 ||
           workOrder.contractor.length > 200 ||
           (workOrder.startDate && !/^\d{4}-\d{2}-\d{2}$/.test(workOrder.startDate)) ||
+          (workOrder.endDate && !isValidLedgerDate_(workOrder.endDate)) ||
+          (workOrder.startDate && workOrder.endDate &&
+            workOrder.endDate < workOrder.startDate) ||
           (workOrder.durationMonths !== null &&
             (!Number.isInteger(workOrder.durationMonths) || workOrder.durationMonths < 1))) {
         throw new Error('A saved work order has invalid details.');
@@ -1043,6 +989,7 @@ function validateWorkOrderFields_(payload) {
   }
   const sourceData = validateSourceData_(payload.sourceData);
   const startDate = typeof payload.startDate === 'string' ? payload.startDate.trim() : '';
+  const endDate = typeof payload.endDate === 'string' ? payload.endDate.trim() : '';
   const durationMonths = payload.durationMonths === '' ||
     payload.durationMonths === null || payload.durationMonths === undefined
     ? null
@@ -1070,6 +1017,12 @@ function validateWorkOrderFields_(payload) {
   if (startDate && !isValidLedgerDate_(startDate)) {
     throw new Error('Choose a valid work order start date.');
   }
+  if (endDate && !isValidLedgerDate_(endDate)) {
+    throw new Error('Choose a valid work order end date.');
+  }
+  if (startDate && endDate && endDate < startDate) {
+    throw new Error('The end date must be on or after the start date.');
+  }
   if (durationMonths !== null &&
       (!Number.isInteger(durationMonths) || durationMonths < 1 || durationMonths > 120)) {
     throw new Error('Duration must be between 1 and 120 months.');
@@ -1084,6 +1037,7 @@ function validateWorkOrderFields_(payload) {
     lineItems: lineItems,
     sourceData: sourceData,
     startDate: startDate,
+    endDate: endDate,
     durationMonths: durationMonths,
   };
 }
@@ -1224,6 +1178,7 @@ function saveWorkOrder_(payload) {
       JSON.stringify(fields.quantityItems),
       JSON.stringify(fields.sourceData),
       JSON.stringify(fields.lineItems),
+      fields.endDate,
     ]);
     return { saved: true, id: id };
   } finally {

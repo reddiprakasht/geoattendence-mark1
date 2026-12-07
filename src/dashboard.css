@@ -1234,7 +1234,6 @@ body:has(.admin-layout) {
   display: none;
 }
 
-.work-order-tracker[data-work-order-view="cards"] > .document-intake,
 .work-order-tracker[data-work-order-view="cards"] > .work-order-form {
   display: none;
 }
@@ -1477,6 +1476,12 @@ body:has(.admin-layout) {
 .work-order-card-footer {
   margin-top: auto;
   padding-top: 15px;
+}
+
+.work-order-status-toggle {
+  width: 100%;
+  min-height: 38px;
+  margin: 0;
 }
 
 .work-order-details-toggle {
